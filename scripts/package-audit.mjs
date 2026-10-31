@@ -56,10 +56,12 @@ for (const role of roles)
 const expectedDist = new Set([
   "dist/index.js",
   "dist/index.js.map",
+  "dist/managed-compaction-policy.js",
+  "dist/managed-compaction-policy.js.map",
   "dist/peer-bridge.js",
   "dist/peer-bridge.js.map",
-  "dist/integrations/pi-codex-context-sharing.js",
-  "dist/integrations/pi-codex-context-sharing.js.map",
+  "dist/integrations/pi-notes-context-sharing.js",
+  "dist/integrations/pi-notes-context-sharing.js.map",
   ...expectedDefinitions,
 ]);
 for (const path of expectedRoot)

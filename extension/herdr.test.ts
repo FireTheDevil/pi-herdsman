@@ -1487,7 +1487,7 @@ test("serializes lifecycle mutations across managed and concrete tab identities"
   }
 });
 
-test("start injects mandatory extensions before definition args and configures the environment", async () => {
+test("start preserves compaction precedence and loads definition extensions before the agent runtime", async () => {
   const environment = globalThis.process.env;
   const previousWorkspace = environment.HERDR_WORKSPACE_ID;
   environment.HERDR_WORKSPACE_ID = "root-workspace";
@@ -1655,15 +1655,20 @@ test("start injects mandatory extensions before definition args and configures t
   );
   assert.deepEqual(startArgs.slice(startArgs.indexOf("--") + 1), [
     "--extension",
-    join(dirname(fileURLToPath(import.meta.url)), "index.ts"),
-    "--extension",
-    join(getAgentDir(), "extensions", "herdr-agent-state.ts"),
+    join(
+      dirname(fileURLToPath(import.meta.url)),
+      "managed-compaction-policy.ts",
+    ),
     "--extension",
     definitionExtension,
     "--name",
     "value with spaces",
     "Unicode-路径",
     "--approve",
+    "--extension",
+    join(dirname(fileURLToPath(import.meta.url)), "index.ts"),
+    "--extension",
+    join(getAgentDir(), "extensions", "herdr-agent-state.ts"),
   ]);
   assert.equal(startArgs[startArgs.indexOf("--timeout") + 1], "300000");
   assert.equal(execTimeouts[start], 302_000);

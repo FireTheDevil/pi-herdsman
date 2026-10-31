@@ -275,10 +275,13 @@ provider presentation boundary.
 Tools with the same name are not independently permissionable by source, and
 the winner for a name collision is not a supported ordering contract.
 
-`noExtensions` disables ordinary extension discovery, but launcher-injected
-Pi Herdsman agent and Herdr-state extensions remain mandatory infrastructure.
-Explicit `extensions` entries remain separate launch inputs and are passed to
-Pi normally. Launcher-injected infrastructure remains separate from the
+`noExtensions` disables ordinary extension discovery, but the launcher still
+injects Herdsman's managed compaction preflight, main agent runtime and the
+Herdr-state extension. The compaction preflight loads first to
+preserve retirement policy before other extensions can cancel compaction.
+Explicit `extensions` entries then load in definition order before the main
+Herdsman runtime and Herdr-state extension. This order also applies when
+`noExtensions` is `true`. Launcher-injected infrastructure remains separate from the
 definition's extension and tool policy.
 
 One launch-derived exception applies, and only to an inherited model. Fresh

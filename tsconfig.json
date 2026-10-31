@@ -10,7 +10,7 @@
   },
   "files": [
     "extension/index.ts",
-    "extension/integrations/pi-codex-context-sharing.ts",
+    "extension/integrations/pi-notes-context-sharing.ts",
     "bin/peer-bridge.ts"
   ]
 }

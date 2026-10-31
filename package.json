@@ -80,6 +80,7 @@
     "@earendil-works/pi-coding-agent": "*",
     "@earendil-works/pi-tui": "*",
     "@howaboua/pi-codex-conversion": "^3.0.45 || ^4.0.0",
+    "@howaboua/pi-notes-compaction": "^0.0.13",
     "typebox": "*"
   },
   "devDependencies": {
@@ -114,6 +115,9 @@
   },
   "peerDependenciesMeta": {
     "@howaboua/pi-codex-conversion": {
+      "optional": true
+    },
+    "@howaboua/pi-notes-compaction": {
       "optional": true
     }
   },

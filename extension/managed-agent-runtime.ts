@@ -11,6 +11,10 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { buildSessionProjection } from "@earendil-works/pi-coding-agent";
 import {
+  publishManagedCompactionPolicy,
+  type ManagedCompactionPolicy,
+} from "./managed-compaction-policy.ts";
+import {
   agentMailboxPath,
   controlMarker,
   mailboxRecordBytes,
@@ -577,22 +581,31 @@ function validateManagedAgentDefinition(definitions: AgentDefinition[]): void {
   validateAgentDefinitionReferences(definition, definitions);
 }
 
+function validateSavedManagedAgentIdentity(
+  ctx: ExtensionContext,
+  definition: string,
+  label: string,
+): ReturnType<typeof sessionAgentIdentity> {
+  const identity = sessionAgentIdentity(
+    ctx.sessionManager.getEntries(),
+    ctx.sessionManager.getSessionId(),
+  );
+  if (
+    identity &&
+    (identity.definition !== definition || identity.label !== label)
+  )
+    throw new Error("agent session identity does not match environment");
+  return identity;
+}
+
 export function ensureManagedAgentIdentity(
   pi: ExtensionAPI,
   ctx: ExtensionContext,
   definition: string,
   label: string,
 ): void {
+  if (validateSavedManagedAgentIdentity(ctx, definition, label)) return;
   const sessionId = ctx.sessionManager.getSessionId();
-  const identity = sessionAgentIdentity(
-    ctx.sessionManager.getEntries(),
-    sessionId,
-  );
-  if (identity) {
-    if (identity.definition !== definition || identity.label !== label)
-      throw new Error("agent session identity does not match environment");
-    return;
-  }
   pi.appendEntry(AGENT_DEFINITION_ENTRY, { sessionId, definition, label });
 }
 
@@ -3102,6 +3115,12 @@ export function registerManagedAgentRuntime(
       metadataPublisher.report(state, ctx, patch, reset),
     environmentIdentity: (ctx) =>
       managedAgentEnvironmentIdentity(ctx, options.build),
+    validateAgentIdentity: (ctx) =>
+      validateSavedManagedAgentIdentity(
+        ctx,
+        process.env.PI_HERDSMAN_AGENT_DEFINITION!,
+        process.env.PI_HERDSMAN_LABEL!,
+      ),
     ensureAgentIdentity: (ctx) =>
       ensureManagedAgentIdentity(
         pi,
@@ -3506,59 +3525,79 @@ export function registerManagedAgentContextHandlers(
       return true;
     }
   };
-  pi.on(
-    "session_before_compact",
-    (event: SessionBeforeCompactEvent, ctx: ExtensionContext) => {
-      if (event.reason === "manual") return;
-      if (!retirementEnabled(ctx)) return;
-      if (!options.hasActiveAssignment()) return;
+  const retire = (
+    event: SessionBeforeCompactEvent,
+    ctx: ExtensionContext,
+  ): void | { cancel: true } => {
+    if (event.reason === "manual") return;
+    if (!retirementEnabled(ctx)) return;
+    if (!options.hasActiveAssignment()) return;
 
-      const sessionId = ctx.sessionManager.getSessionId();
-      const entries = ctx.sessionManager.getEntries();
-      const retired = sessionContextRetired(entries, sessionId);
-      const guided = sessionRetirementGuidanceVisible(ctx, sessionId);
-      let guidance: string | undefined;
-      if (!retired) pi.appendEntry(AGENT_CONTEXT_RETIRED_ENTRY, { sessionId });
-      if (guided) queuedGuidanceSessionId = undefined;
-      if (!guided) {
-        if (queuedGuidanceSessionId !== sessionId)
-          guidance = CONTEXT_RETIREMENT_INSTRUCTION;
-      } else if (event.reason === "overflow") {
-        guidance = CONTEXT_RETIREMENT_REMINDER;
-      }
-      if (guidance) {
-        pi.sendMessage(
-          {
-            customType: AGENT_CONTEXT_RETIRED_ENTRY,
-            content: guidance,
-            display: false,
-            details: { sessionId },
-          },
-          { triggerTurn: false },
-        );
-        queuedGuidanceSessionId = sessionId;
-      }
-      if (event.reason === "threshold") {
-        if (
-          !guided &&
-          bridgedGuidanceSessionId !== sessionId &&
-          !pendingGuidance
-        )
-          pendingGuidance = {
-            sessionId,
-            content: CONTEXT_RETIREMENT_INSTRUCTION,
-          };
-      } else if (event.reason === "overflow" && event.willRetry) {
+    const sessionId = ctx.sessionManager.getSessionId();
+    const entries = ctx.sessionManager.getEntries();
+    const retired = sessionContextRetired(entries, sessionId);
+    const guided = sessionRetirementGuidanceVisible(ctx, sessionId);
+    let guidance: string | undefined;
+    if (!retired) pi.appendEntry(AGENT_CONTEXT_RETIRED_ENTRY, { sessionId });
+    if (guided) queuedGuidanceSessionId = undefined;
+    if (!guided) {
+      if (queuedGuidanceSessionId !== sessionId)
+        guidance = CONTEXT_RETIREMENT_INSTRUCTION;
+    } else if (event.reason === "overflow") {
+      guidance = CONTEXT_RETIREMENT_REMINDER;
+    }
+    if (guidance) {
+      pi.sendMessage(
+        {
+          customType: AGENT_CONTEXT_RETIRED_ENTRY,
+          content: guidance,
+          display: false,
+          details: { sessionId },
+        },
+        { triggerTurn: false },
+      );
+      queuedGuidanceSessionId = sessionId;
+    }
+    if (event.reason === "threshold") {
+      if (!guided && bridgedGuidanceSessionId !== sessionId && !pendingGuidance)
         pendingGuidance = {
           sessionId,
-          content: guided
-            ? CONTEXT_RETIREMENT_REMINDER
-            : CONTEXT_RETIREMENT_INSTRUCTION,
+          content: CONTEXT_RETIREMENT_INSTRUCTION,
         };
-      }
-      if (event.reason === "threshold") return { cancel: true };
-    },
-  );
+    } else if (event.reason === "overflow" && event.willRetry) {
+      pendingGuidance = {
+        sessionId,
+        content: guided
+          ? CONTEXT_RETIREMENT_REMINDER
+          : CONTEXT_RETIREMENT_INSTRUCTION,
+      };
+    }
+    if (event.reason === "threshold") return { cancel: true };
+  };
+  const outcomes = new WeakMap<
+    SessionBeforeCompactEvent,
+    { value: ReturnType<typeof retire> } | { error: unknown }
+  >();
+  const beforeCompact: ManagedCompactionPolicy["beforeCompact"] = (
+    event,
+    ctx,
+  ) => {
+    const cached = outcomes.get(event);
+    if (cached) {
+      if ("error" in cached) throw cached.error;
+      return cached.value;
+    }
+    try {
+      const value = retire(event, ctx);
+      outcomes.set(event, { value });
+      return value;
+    } catch (error) {
+      outcomes.set(event, { error });
+      throw error;
+    }
+  };
+  publishManagedCompactionPolicy(pi, { protocol: 1, beforeCompact });
+  pi.on("session_before_compact", beforeCompact);
   pi.on("session_compact_failed", (event: SessionCompactFailedEvent) => {
     if (event.reason === "overflow") {
       pendingGuidance = undefined;
@@ -3652,6 +3691,7 @@ export function registerManagedAgentSessionStartHandler(
       reset?: boolean,
     ): void;
     environmentIdentity(ctx: ExtensionContext): ManagedAgentState | undefined;
+    validateAgentIdentity(ctx: ExtensionContext): void;
     ensureAgentIdentity(ctx: ExtensionContext): void;
     getAgentDefinitions(ctx: ExtensionContext): Promise<AgentDefinition[]>;
     sameIdentity(left: ManagedAgentState, right: ManagedAgentState): boolean;
@@ -3691,16 +3731,14 @@ export function registerManagedAgentSessionStartHandler(
     execution.assignment = undefined;
     execution.agentStartedAt = undefined;
     const metadataSignal = options.beginMetadataSession();
-    if (options.delegationEnabled) await options.prepareDelegatingRoster(ctx);
     try {
-      if (options.delegationEnabled) options.statusRuntime.start(ctx);
       let forceActivityTouch = false;
       execution.agentContext = ctx;
       const candidate = options.environmentIdentity(ctx);
       if (!candidate) throw new Error("invalid agent environment");
       if (!options.delegationEnabled)
         options.captureOwnTools(options.getActiveTools());
-      options.ensureAgentIdentity(ctx);
+      options.validateAgentIdentity(ctx);
       const mailbox = process.env.PI_HERDSMAN_MAILBOX!;
       const existing = readAgentState(mailbox);
       if (existing && !options.sameIdentity(existing, candidate))
@@ -3802,6 +3840,13 @@ export function registerManagedAgentSessionStartHandler(
           }
           removeAgentBootstrap(mailbox);
         }
+      }
+      // Participants bind the untouched fresh session before Herdsman persists
+      // its own metadata. Saved identities are still validated before bootstrap.
+      options.ensureAgentIdentity(ctx);
+      if (options.delegationEnabled) {
+        await options.prepareDelegatingRoster(ctx);
+        options.statusRuntime.start(ctx);
       }
       const release = options.claimAssignmentLock(mailbox, "session_start", {
         label: execution.assignment.agentLabel,

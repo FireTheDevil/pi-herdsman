@@ -905,6 +905,12 @@ export function fakePi(
     events: {
       on(name: string, handler: (event: any) => unknown) {
         events.set(name, [...(events.get(name) ?? []), handler]);
+        return () => {
+          events.set(
+            name,
+            (events.get(name) ?? []).filter((value) => value !== handler),
+          );
+        };
       },
       emit(name: string, event: any) {
         for (const handler of events.get(name) ?? []) handler(event);

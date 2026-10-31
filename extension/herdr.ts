@@ -15,7 +15,7 @@ import {
   statSync,
 } from "node:fs";
 import { createConnection, type Socket } from "node:net";
-import { isAbsolute, join, resolve } from "node:path";
+import { dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { setTimeout as sleep } from "node:timers/promises";
 import { claimProcessLock, ProcessLockOccupiedError } from "./lock.ts";
@@ -1768,11 +1768,20 @@ export async function startHerdrAgent(
             String(Math.min(remaining, childTimeout)),
             "--",
             ...(options.extensionPath
+              ? [
+                  "--extension",
+                  join(
+                    dirname(options.extensionPath),
+                    `managed-compaction-policy${extname(options.extensionPath)}`,
+                  ),
+                ]
+              : []),
+            ...(options.agentArgs ?? []),
+            ...(options.extensionPath
               ? ["--extension", options.extensionPath]
               : []),
             "--extension",
             HERDR_AGENT_STATE_EXTENSION,
-            ...(options.agentArgs ?? []),
           ],
           {
             signal: options.signal,
@@ -1985,11 +1994,20 @@ export async function startHerdrAgentInPane(
             String(Math.min(remaining, childTimeout)),
             "--",
             ...(options.extensionPath
+              ? [
+                  "--extension",
+                  join(
+                    dirname(options.extensionPath),
+                    `managed-compaction-policy${extname(options.extensionPath)}`,
+                  ),
+                ]
+              : []),
+            ...(options.agentArgs ?? []),
+            ...(options.extensionPath
               ? ["--extension", options.extensionPath]
               : []),
             "--extension",
             HERDR_AGENT_STATE_EXTENSION,
-            ...(options.agentArgs ?? []),
           ],
           {
             signal: options.signal,
