@@ -14,7 +14,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
-import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
@@ -142,7 +141,8 @@ function socketDirectory(routing: FamilyRouting): string {
     .update(JSON.stringify([routing.directory, routing.sessionId]))
     .digest("hex")
     .slice(0, 24);
-  return join(realpathSync(tmpdir()), "pi-notes-live-" + key);
+  // POSIX sockets need a short, shared base even when peers have different TMPDIRs.
+  return join(realpathSync("/tmp"), "pi-notes-live-" + key);
 }
 function socketAddress(
   routing: FamilyRouting,

@@ -4,9 +4,12 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
+  statSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
@@ -81,8 +84,18 @@ async function wait(predicate, label, timeout = 20000) {
   throw new Error(`Timeout: ${label}. Evidence: ${run}`);
 }
 function start(role, boot, session) {
+  // Each process gets a different long TMPDIR, including the resumed child.
+  const temporaryDirectory = join(
+    run,
+    "temporary-directories",
+    "x".repeat(110),
+    role,
+  );
+  mkdirSync(temporaryDirectory, { recursive: true, mode: 0o700 });
+  assert.ok(Buffer.byteLength(realpathSync(temporaryDirectory)) > 100);
   const env = {
     ...process.env,
+    TMPDIR: temporaryDirectory,
     PI_CODING_AGENT_DIR: agent,
     NOTES_SAVED_RUN: run,
     NOTES_SAVED_ROLE: role,
@@ -258,7 +271,14 @@ try {
     }),
   );
   const descriptor = lookup(routing, owner);
+  const socketDirectory = dirname(descriptor.address);
+  assert.equal(dirname(socketDirectory), realpathSync("/tmp"));
+  assert.ok(Buffer.byteLength(descriptor.address) <= 100);
+  assert.equal(statSync(socketDirectory).uid, process.getuid());
+  assert.equal(statSync(socketDirectory).mode & 0o777, 0o700);
+  assert.equal(statSync(descriptor.address).mode & 0o777, 0o600);
   await stop(child);
+  assert.equal(existsSync(descriptor.address), false);
   const savedHash = hash(child.session);
   for (const params of [
     readChild,
@@ -397,6 +417,7 @@ try {
   const resumed = start("child-resumed", "", child.session);
   const resumedStart = await started(resumed);
   assert.deepEqual(resumedStart.identity, owner);
+  assert.equal(lookup(routing, owner).address, descriptor.address);
   assert.notEqual(lookup(routing, owner).nonce, descriptor.nonce);
   ok(
     await tool(parent, "notes", {
@@ -425,8 +446,9 @@ try {
     /window_id/,
   );
   await stop(resumed);
+  assert.equal(existsSync(socketDirectory), false);
   console.log(
-    `PASS: released Notes live sharing, stopped notes/history, branch isolation, read-only and fail-closed routing, original-session resume. Evidence: ${run}`,
+    `PASS: released Notes live sharing across long, distinct TMPDIR paths, private socket permissions and cleanup, stopped notes/history, branch isolation, read-only and fail-closed routing, original-session resume. Evidence: ${run}`,
   );
 } finally {
   for (const process of processes) {

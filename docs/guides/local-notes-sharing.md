@@ -72,6 +72,9 @@ directory in `pi-herdsman/notes/`. Structured session anchors retain the family
 directory and exact owner. Live descriptors contain temporary credentials;
 they are not membership records. Requests validate the full parent chain.
 
+Live sockets use a private family directory beneath canonical `/tmp`, independent
+of each process's `TMPDIR`. Durable membership remains in Pi's agent-data directory.
+
 A child cannot serve requests until binding, parent adoption and durable
 admission succeed. Pending endpoints close after 60 seconds. The transport
 limits frames to 1 MiB, connections to five seconds, and each owner to
