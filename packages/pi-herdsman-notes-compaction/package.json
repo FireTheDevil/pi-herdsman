@@ -1,0 +1,23 @@
+{
+  "name": "pi-herdsman-notes-compaction",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "1.6.1",
+    "@howaboua/pi-notes-compaction": "0.0.19",
+    "pi-herdsman": "0.55.0",
+    "typebox": "*"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "smoke:startup": "node scripts/smoke-startup.mjs",
+    "smoke:family": "node scripts/smoke-family.mjs"
+  }
+}
